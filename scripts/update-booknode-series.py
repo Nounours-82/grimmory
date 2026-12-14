@@ -190,9 +190,26 @@ def fetch_booknode_html(page_url):
         return response.read().decode(response.headers.get_content_charset() or "utf-8")
 
 
+def local_input_path(path, root=None):
+    root = Path(os.environ.get("BOOKNODE_INPUT_ROOT", ".")).resolve(strict=True) if root is None else root
+    candidate = path.resolve(strict=True)
+    if not candidate.is_relative_to(root):
+        raise ValueError(f"Chemin hors du dossier autorisé : « {path} ». "
+                         "Définis BOOKNODE_INPUT_ROOT pour sélectionner un autre dossier local.")
+    return candidate
+
+
+def read_local_input(path, suffixes, root=None):
+    candidate = local_input_path(path, root)
+    if not candidate.is_file() or candidate.suffix.lower() not in suffixes:
+        raise ValueError(f"Fichier d’entrée invalide : « {path} ». Extensions permises : "
+                         f"{', '.join(sorted(suffixes))}.")
+    return candidate.read_text(encoding="utf-8-sig")
+
+
 def load_source(args):
     if args.page_file:
-        return args.page_file.read_text(encoding="utf-8-sig")
+        return read_local_input(args.page_file, {".htm", ".html", ".txt"})
     try:
         return fetch_booknode(args.booknode)
     except URLError as error:
@@ -250,7 +267,7 @@ def read_local_series(directory, series_keys):
         if not path.is_file() or path.suffix.lower() not in {".htm", ".html", ".txt"}:
             continue
         try:
-            details = parse_series(path.read_text(encoding="utf-8-sig"), None)
+            details = parse_series(read_local_input(path, {".htm", ".html", ".txt"}, directory), None)
         except (OSError, ValueError) as error:
             print(f"Fiche ignorée · {path.name} · {error}", file=sys.stderr)
             continue
@@ -509,7 +526,7 @@ def load_book_locations(args):
 
     path = args.book_urls_file
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        lines = read_local_input(path, {".txt"}).splitlines()
     except FileNotFoundError as error:
         raise ValueError(f"Fichier d’URL introuvable : « {path.resolve()} ». "
                          "Crée-le avec une URL de fiche de livre Booknode par ligne.") from error
@@ -535,7 +552,7 @@ def plan_book_updates(books, args, locations):
     for index, location in enumerate(locations):
         try:
             if isinstance(location, Path):
-                entry = parse_book(location.read_text(encoding="utf-8-sig"))
+                entry = parse_book(read_local_input(location, {".htm", ".html"}, args.book_pages_dir))
             else:
                 entry = parse_book(fetch_booknode(location, BOOK_PATH), location)
         except HTTPError as error:
@@ -755,7 +772,11 @@ def export_searches(books, path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Les fichiers importés doivent se trouver dans le dossier courant ou dans le dossier "
+               "défini par la variable d’environnement BOOKNODE_INPUT_ROOT.",
+    )
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("booknode", nargs="?", help="URL de la série Booknode")
     source.add_argument("--page-file", type=Path, help="Fiche Booknode enregistrée en HTML ou texte UTF-8")
@@ -786,6 +807,10 @@ def main():
         parser.error("--export-searches requiert --from-library et s'utilise sans --apply.")
     if args.pages_dir is not None and (not args.all_series or not args.pages_dir.is_dir()):
         parser.error("--pages-dir requiert --all-series et un dossier existant.")
+    if args.pages_dir is not None:
+        args.pages_dir = local_input_path(args.pages_dir)
+    if args.book_pages_dir is not None:
+        args.book_pages_dir = local_input_path(args.book_pages_dir)
     if (args.all_series or book_import) and args.series_name:
         parser.error("--series-name est réservé au traitement d'une seule fiche.")
     if args.yes and not args.apply:

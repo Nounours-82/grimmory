@@ -1497,7 +1497,7 @@ public class EpubMetadataWriter implements MetadataWriter {
         List<Element> modifiedMetas = new ArrayList<>();
         List<Element> otherMetas = new ArrayList<>();
         List<Node> otherNodes = new ArrayList<>();
-        
+
         NodeList allChildren = metadataElement.getChildNodes();
         for (int i = 0; i < allChildren.getLength(); i++) {
             Node node = allChildren.item(i);
