@@ -72,6 +72,7 @@ export const routes: Routes = [
       {path: 'book/:bookId', loadComponent: () => import('./features/metadata/component/book-metadata-center/book-metadata-center.component').then(m => m.BookMetadataCenterComponent)},
       {path: 'bookdrop', loadComponent: () => import('./features/bookdrop/component/bookdrop-file-review/bookdrop-file-review.component').then(m => m.BookdropFileReviewComponent), canActivate: [BookdropGuard]},
       {path: 'metadata-manager', loadComponent: () => import('./features/metadata/component/metadata-manager/metadata-manager.component').then(m => m.MetadataManagerComponent), canActivate: [EditMetadataGuard]},
+      {path: 'booknode', loadComponent: () => import('./features/booknode/booknode.component').then(m => m.BooknodeComponent), canActivate: [EditMetadataGuard]},
       {path: 'stats', loadComponent: loadStatsPage, canActivate: [StatsGuard], runGuardsAndResolvers: 'paramsOrQueryParamsChange'},
       {path: 'library-stats', pathMatch: 'full', redirectTo: redirectToStatsTab('library')},
       {path: 'reading-stats', pathMatch: 'full', redirectTo: redirectToStatsTab('reading')},

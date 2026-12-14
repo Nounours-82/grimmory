@@ -41,6 +41,7 @@ BOOKS = "/api/v1/books"
 SERIES_FIELDS = ("seriesName", "seriesNumber", "seriesTotal")
 BOOKNODE = "https://booknode.com"
 BOOK_PATH = re.compile(r"/[^/]+_\d+")
+SERIES_PATH = re.compile(r"/serie/[^/]+")
 NUMBER = r"\d+(?:[,.]\d+)?"
 RANK = re.compile(rf"^#\s*({NUMBER})(?:\s+|$)(.*)$")
 VOLUME = re.compile(
@@ -177,7 +178,7 @@ def booknode_url(page_url, path_pattern):
     return None
 
 
-def fetch_booknode(page_url, path_pattern=r"/serie/[^/]+"):
+def fetch_booknode(page_url, path_pattern=SERIES_PATH):
     page_url = booknode_url(page_url, path_pattern)
     if page_url is None:
         raise ValueError("URL HTTPS de fiche Booknode invalide.")
@@ -334,6 +335,7 @@ class BookPage(PageText):
         self.heading = None
         self.title = None
         self.back_cover = None
+        self.series_urls = set()
 
     def handle_starttag(self, tag, attrs):
         props = dict(attrs)
@@ -346,6 +348,10 @@ class BookPage(PageText):
             self.meta.setdefault(key, props["content"])
         if tag == "link" and props.get("rel") == "canonical":
             self.meta.setdefault("canonical", props.get("href"))
+        if tag == "a" and props.get("href"):
+            href = booknode_url(urljoin(BOOKNODE, props["href"]), SERIES_PATH)
+            if href:
+                self.series_urls.add(href)
         if tag == "img" and props.get("src"):
             label = title_key(props.get("alt") or props.get("title") or "")
             if re.search(r"\b(?:4eme|4e|quatrieme) de couv(?:erture)?\b", label):
@@ -424,6 +430,8 @@ class BooknodeBook:
     isbns: set
     authors: set
     fields: dict
+    url: str
+    series_url: str = None
 
 
 def parse_book(source, source_url=None):
@@ -512,8 +520,9 @@ def parse_book(source, source_url=None):
     image = cover_url(data.get("image")) or cover_url(page.meta.get("og:image"))
     if image:
         result["thumbnailUrl"] = image
+    series_url = next(iter(page.series_urls)) if len(page.series_urls) == 1 else None
     return BooknodeBook(title, isbn_keys(data.get("isbn"), page.meta.get("isbn"), page.meta.get("book:isbn")),
-                        authors, result)
+                        authors, result, canonical, series_url)
 
 
 def load_book_locations(args):
@@ -771,6 +780,40 @@ def export_searches(books, path):
     print(f"{len(books)} recherche(s) exportée(s) · {path.resolve()}")
 
 
+def apply_metadata_update(base, token, book, target, book_import, report=print):
+    endpoint = base + BOOKS + f"/{book['id']}"
+    cover = target.get("thumbnailUrl")
+    fields = {key: value for key, value in target.items() if key != "thumbnailUrl"}
+    audiobook = (book.get("primaryFile") or {}).get("bookType") == "AUDIOBOOK"
+    cover_field = "audiobookCover" if audiobook else "cover"
+    tracked = ("title", "isbn10", "isbn13", *fields) if book_import else ("title", *SERIES_FIELDS)
+    lock_fields = tuple(fields) if book_import else SERIES_FIELDS
+    if cover:
+        tracked += (cover_field + "UpdatedOn",)
+        lock_fields += (cover_field,)
+    locks = ("allMetadataLocked", *(field + "Locked" for field in lock_fields))
+    details_url = endpoint + "?withDescription=true" if book_import else endpoint
+    current_book = request_json(details_url, token=token)
+    current = current_book.get("metadata") or {}
+    previous = book["metadata"]
+    if (any(current.get(field) != previous.get(field) for field in tracked)
+            or (cover and (current_book.get("primaryFile") or {}).get("bookType")
+                != (book.get("primaryFile") or {}).get("bookType"))
+            or any(bool(current.get(field)) != bool(previous.get(field)) for field in locks)):
+        raise ValueError("les métadonnées ont changé depuis l'aperçu")
+    if fields:
+        updated = request_json(endpoint + "/metadata?replaceMode=REPLACE_WHEN_PROVIDED",
+                               token=token, method="PUT", body={"metadata": fields})
+        if any(updated.get(field) != value for field, value in fields.items()):
+            raise ValueError("les valeurs renvoyées par Grimmory diffèrent de celles demandées")
+        report(f"Métadonnées mises à jour · ID {book['id']} · {current['title']}")
+    if cover:
+        cover_endpoint = "audiobook-cover" if audiobook else "cover"
+        request_json(endpoint + f"/metadata/{cover_endpoint}/from-url",
+                     token=token, method="POST", body={"url": cover})
+        report(f"Couverture mise à jour · ID {book['id']} · {current['title']}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -878,38 +921,8 @@ def main():
 
     failures = 0
     for book, target in updates:
-        endpoint = base + BOOKS + f"/{book['id']}"
-        cover = target.get("thumbnailUrl")
-        fields = {key: value for key, value in target.items() if key != "thumbnailUrl"}
-        audiobook = (book.get("primaryFile") or {}).get("bookType") == "AUDIOBOOK"
-        cover_field = "audiobookCover" if audiobook else "cover"
-        tracked = ("title", "isbn10", "isbn13", *fields) if book_import else ("title", *SERIES_FIELDS)
-        lock_fields = tuple(fields) if book_import else SERIES_FIELDS
-        if cover:
-            tracked += (cover_field + "UpdatedOn",)
-            lock_fields += (cover_field,)
-        locks = ("allMetadataLocked", *(field + "Locked" for field in lock_fields))
         try:
-            details_url = endpoint + "?withDescription=true" if book_import else endpoint
-            current_book = request_json(details_url, token=token)
-            current = current_book.get("metadata") or {}
-            previous = book["metadata"]
-            if (any(current.get(field) != previous.get(field) for field in tracked)
-                    or (cover and (current_book.get("primaryFile") or {}).get("bookType")
-                        != (book.get("primaryFile") or {}).get("bookType"))
-                    or any(bool(current.get(field)) != bool(previous.get(field)) for field in locks)):
-                raise ValueError("les métadonnées ont changé depuis l'aperçu")
-            if fields:
-                updated = request_json(endpoint + "/metadata?replaceMode=REPLACE_WHEN_PROVIDED",
-                                       token=token, method="PUT", body={"metadata": fields})
-                if any(updated.get(field) != value for field, value in fields.items()):
-                    raise ValueError("les valeurs renvoyées par Grimmory diffèrent de celles demandées")
-                print(f"Métadonnées mises à jour · ID {book['id']} · {current['title']}")
-            if cover:
-                cover_endpoint = "audiobook-cover" if audiobook else "cover"
-                request_json(endpoint + f"/metadata/{cover_endpoint}/from-url",
-                             token=token, method="POST", body={"url": cover})
-                print(f"Couverture mise à jour · ID {book['id']} · {current['title']}")
+            apply_metadata_update(base, token, book, target, book_import)
         except (URLError, OSError, ValueError) as error:
             print(f"Échec · ID {book['id']} · {error}", file=sys.stderr)
             failures += 1

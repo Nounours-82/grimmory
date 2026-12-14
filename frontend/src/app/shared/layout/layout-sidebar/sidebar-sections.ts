@@ -69,6 +69,7 @@ export function buildToolsSection(
   const items = [
     buildStatsNavItem(translate, permissions),
     findPageNavItem('metadataManager', translate, permissions),
+    findPageNavItem('booknode', translate, permissions),
     findPageNavItem('bookdrop', translate, permissions),
   ].filter((item): item is SidebarLeaf => !!item);
 

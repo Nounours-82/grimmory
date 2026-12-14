@@ -8,6 +8,7 @@ export interface ShellNavPermissions {
   canAccessLibraryStats?: boolean;
   canAccessUserStats?: boolean;
   canAccessBookdrop?: boolean;
+  booknodeModuleEnabled?: boolean;
 }
 
 export interface ShellActionHandlers {
@@ -134,6 +135,13 @@ const SECONDARY_PAGE_DEFINITIONS: readonly PageDefinition[] = [
     icon: 'tags',
     routerLink: ['/metadata-manager'],
     isVisible: canEditMetadata,
+  },
+  {
+    id: 'booknode',
+    labelKey: 'booknode.title',
+    icon: 'book-search',
+    routerLink: ['/booknode'],
+    isVisible: permissions => canEditMetadata(permissions) && !!permissions.booknodeModuleEnabled,
   },
   {
     id: 'bookdrop',

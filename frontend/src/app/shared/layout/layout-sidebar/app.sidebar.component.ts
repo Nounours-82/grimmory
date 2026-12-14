@@ -288,6 +288,12 @@ export class AppSidebarComponent {
     select: page => page.page.totalElements,
     enabled: this.homeCountsEnabled(),
   }));
+  private readonly booknodeAvailability = injectQuery(() => ({
+    queryKey: ['booknode-module', 'enabled', this.currentUser()?.id],
+    queryFn: () => lastValueFrom(this.http.get<{enabled: boolean}>(`${API_CONFIG.BASE_URL}/api/v1/booknode-module/enabled`)),
+    enabled: !!(this.currentUser()?.permissions.admin || this.currentUser()?.permissions.canEditMetadata),
+    ...QUERY_DEFAULTS,
+  }));
 
   private readonly facetCounts = {
     file_type: this.facetCountsQuery('file_type', ['home']),
@@ -341,7 +347,10 @@ export class AppSidebarComponent {
         this.layoutService.magicShelfSort(),
         this.translate,
       ),
-      ...buildToolsSection(this.translate, this.currentUser()?.permissions ?? {}),
+      ...buildToolsSection(this.translate, {
+        ...this.currentUser()?.permissions,
+        booknodeModuleEnabled: !!this.booknodeAvailability.data()?.enabled,
+      }),
     ].map(section => ({
       ...section,
       items: section.items.map(item =>

@@ -1,0 +1,123 @@
+<main class="booknode-page" *transloco="let t; prefix: 'booknode'">
+  <header class="action-row page-header">
+    <h1>{{ t('title') }}</h1>
+    <button type="button" class="secondary" [disabled]="busy()" (click)="load()">{{ t('refresh') }}</button>
+  </header>
+  @if (error()) { <p class="feedback" role="alert">{{ error() }}</p> }
+  @if (enabled() === false) { <p>{{ t('disabled') }}</p> }
+  @if (enabled() === true) {
+    <section class="panel" [attr.aria-label]="t('actions')">
+      <div class="action-row">
+        <button type="button" [disabled]="working() || pending() === 0" (click)="start('scan')">{{ t('scanNew') }}</button>
+        <button type="button" class="secondary" [disabled]="working() || !selected().size" (click)="start('scan', true)">{{ t('scanSelected') }}</button>
+        <span>{{ t('counts', {pending: pending(), linked: linked()}) }}</span>
+      </div>
+      <div class="action-row">
+        <label>{{ t('updateMode') }}
+          <select [(ngModel)]="mode" [disabled]="working()">
+            <option value="fill">{{ t('fill') }}</option>
+            <option value="replace">{{ t('replace') }}</option>
+          </select>
+        </label>
+        <label><input type="checkbox" [(ngModel)]="remember" [disabled]="working()" /> {{ t('remember') }}</label>
+        <label><input type="checkbox" [(ngModel)]="covers" [disabled]="working()" /> {{ t('covers') }}</label>
+      </div>
+      <div class="action-row">
+        <button type="button" class="secondary" [disabled]="working() || !linked()" (click)="start('series')">{{ t('previewSeries') }}</button>
+        <button type="button" class="secondary" [disabled]="working() || !linked()" (click)="start('books')">{{ t('previewBooks') }}</button>
+        <span>{{ selected().size ? t('selected', {count: selected().size}) : t('allScope') }}</span>
+      </div>
+    </section>
+
+    @if (job(); as current) {
+      <section class="panel" [attr.aria-label]="t('progress')">
+        <div class="action-row" aria-live="polite">
+          <strong>{{ t('job.' + current.kind) }}</strong>
+          <span>{{ t('progressCount', {done: current.done, total: current.total}) }}</span>
+          @if (current.state === 'running') { <progress [max]="current.total || 1" [value]="current.done"></progress> }
+          @if (current.updated) { <span>{{ t('updated', {count: current.updated}) }}</span> }
+        </div>
+        @for (warning of current.warnings; track $index) { <p class="feedback">{{ warning }}</p> }
+        @if (current.state === 'preview') {
+          @if (!current.proposals.length) { <p>{{ t('noChanges') }}</p> }
+          @for (proposal of current.proposals; track proposal.bookId) {
+            <details class="change">
+              <summary>{{ proposal.title }} · {{ proposal.fields.length }}</summary>
+              @for (field of proposal.fields; track field.name) {
+                <div class="change">
+                  <label>
+                    <input type="checkbox" [checked]="selectedChanges()[proposal.bookId]?.includes(field.name) ?? false"
+                           (change)="toggleChange(proposal.bookId, field.name, $any($event.target).checked)" />
+                    {{ t('field.' + field.name) }}
+                  </label>
+                  <div class="values">
+                    <div><strong>{{ t('current') }}</strong>
+                      @if (field.name === 'description') {
+                        <div [innerHTML]="field.current ?? ''"></div>
+                      } @else { <div>{{ field.current ?? '—' }}</div> }
+                    </div>
+                    <div><strong>{{ t('proposed') }}</strong>
+                      @if (field.name === 'description') {
+                        <div [innerHTML]="field.proposed"></div>
+                      } @else { <div>{{ field.proposed }}</div> }
+                    </div>
+                  </div>
+                </div>
+              }
+            </details>
+          }
+          @if (current.proposals.length) {
+            <button type="button" class="apply" [disabled]="working() || !hasChanges()" (click)="apply()">{{ t('apply') }}</button>
+          }
+        }
+      </section>
+    }
+
+    @if (editing(); as book) {
+      <form class="panel link-form" (ngSubmit)="saveLinks()">
+        <h2>{{ book.title }}</h2>
+        <label>{{ t('bookLink') }} <input type="url" name="bookUrl" [(ngModel)]="bookUrl" placeholder="https://booknode.com/…" /></label>
+        <label>{{ t('seriesLink') }} <input type="url" name="seriesUrl" [(ngModel)]="seriesUrl" placeholder="https://booknode.com/serie/…" /></label>
+        <div class="action-row">
+          <button type="submit" [disabled]="working()">{{ t('saveLinks') }}</button>
+          <button type="button" class="secondary" (click)="editing.set(null)">{{ t('cancel') }}</button>
+          <a [href]="booknodeSearch(book.title)" target="_blank" rel="noopener noreferrer">{{ t('searchBooknode') }}</a>
+        </div>
+      </form>
+    }
+
+    <section class="panel" [attr.aria-label]="t('catalogue')">
+      <div class="action-row">
+        <input type="search" [attr.aria-label]="t('filter')" [placeholder]="t('filter')"
+               [ngModel]="search()" (ngModelChange)="search.set($event); shown.set(100)" />
+        <select [attr.aria-label]="t('statusLabel')" [ngModel]="status()" (ngModelChange)="status.set($event); shown.set(100)">
+          <option value="all">{{ t('allStatuses') }}</option>
+          @for (value of statuses; track value) { <option [value]="value">{{ t('status.' + value) }}</option> }
+        </select>
+      </div>
+      <div>
+        @for (book of filteredBooks().slice(0, shown()); track book.id) {
+          <article class="book-row">
+            <input type="checkbox" [attr.aria-label]="book.title" [checked]="selected().has(book.id)"
+                   (change)="toggleBook(book.id, $any($event.target).checked)" />
+            <div class="book-info">
+              <a [routerLink]="['/book', book.id]">{{ book.title }}</a>
+              @if (book.authors.length) { <small>{{ book.authors.join(', ') }}</small> }
+            </div>
+            <span>{{ t('status.' + book.status) }}</span>
+            <div class="action-row book-actions">
+              @if (book.bookUrl) { <a [href]="book.bookUrl" target="_blank" rel="noopener noreferrer">{{ t('sourceBook') }}</a> }
+              @if (book.seriesUrl) { <a [href]="book.seriesUrl" target="_blank" rel="noopener noreferrer">{{ t('sourceSeries') }}</a> }
+              <button type="button" class="secondary" [disabled]="working()" (click)="editLinks(book)">{{ t('editLinks') }}</button>
+            </div>
+          </article>
+        } @empty { <p>{{ t('noBooks') }}</p> }
+      </div>
+      @if (filteredBooks().length > shown()) {
+        <button class="secondary" type="button" (click)="shown.update(increaseShown)">{{ t('showMore') }}</button>
+      }
+    </section>
+  } @else if (busy()) {
+    <p role="status">{{ t('loading') }}</p>
+  }
+</main>
